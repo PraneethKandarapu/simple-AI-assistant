@@ -9,6 +9,9 @@ def get_city_weather(city):
     response = requests.get(url,timeout=10)
     return response.text
 
+def get_user_city():
+    return "Hyderabad"
+
 
 
 #TOOLS = [{},{},{}]
@@ -30,6 +33,7 @@ TOOLS = [
         "function":{
             "name" : "get_city_weather",
             "description" : "Returns the current weather of a given city.",
+            # we should pass the parameters to the api
             "parameters" : {
                 "type":"object",
                 "properties":{
@@ -41,6 +45,14 @@ TOOLS = [
             }
         }
 
+    },
+    {
+        "type" : "function",
+        "function" :{
+            "name":"get_user_city",
+            "description" : "Returns the city where the user lives. Use this when the user says 'my city'",
+            "parameters" : {"type": "object", "properties":{}}
+        }
     }
 ]
 
@@ -51,5 +63,6 @@ TOOLS = [
 # maps the function names to actual functions
 FUNCTION_NAME_TO_MAP = {
     "get_current_time": get_current_time,
-    "get_city_weather": get_city_weather
+    "get_city_weather": get_city_weather,
+    "get_user_city" : get_user_city,
 }
