@@ -1,12 +1,16 @@
+# standard library imports
+import os
+from types import SimpleNamespace
 
+
+# third-party imports
 from openai import OpenAI
 from dotenv import load_dotenv
+
+
+# local imports
 from Utilities.utilities import log #folder/file/ import method name
-import os
-
-import json
-
-from tools import TOOLS, FUNCTION_NAME_TO_MAP
+from tools import TOOLS, run_tool
 
 load_dotenv()
 
@@ -21,13 +25,83 @@ client = OpenAI(
 messages = [
     {
         "role": "system",
-        "content": "Act like a very humble agent and always respond under 20 words"
+        "content": """
+        You are a helpful AI assistant.
+
+        IMPORTANT RULES:
+        - Answer ONLY the latest user message.
+        - Never repeat previous assistant responses.
+        - Previous messages are provided only for conversational context.
+        - Do not summarize or restate previous answers unless requested.
+        - Always address the current question directly.
+        - Give clear and accurate explanations.
+        """
     }
 ]
-
 MAX_STEPS = 5
 
 # starting conversation loop
+
+def stream_chat(history):
+    stream = client.chat.completions.create(
+        model=os.getenv("MODEL"),
+        messages=history,
+        tools=TOOLS,
+        stream=True,
+    )
+    full_response = ""
+    calls = {}
+    label_printed = False
+
+    for chunk in stream:
+        if not chunk.choices:
+            continue
+        delta=chunk.choices[0].delta
+        # do we have message (content) from the LLM
+
+        # print("DEBUG CONTENT:", repr(delta.content))
+
+        # content streaming
+        if delta.content:
+            if not label_printed:
+                print("Assistant: ",end="", flush=True)
+                label_printed=True
+            print(delta.content, end="",flush=True)
+            full_response+=delta.content
+
+        # tool calls tc:tool_chunk
+        for tc in (delta.tool_calls or []):
+            obj = calls.setdefault(
+                tc.index,
+                SimpleNamespace(id=None, function=SimpleNamespace(name="", arguments="")),
+            )
+            if tc.id:
+                obj.id = tc.id
+            if tc.function and tc.function.name:
+                obj.function.name+=tc.function.name
+            if tc.function and tc.function.arguments:
+                obj.function.arguments+=tc.function.arguments
+    if label_printed:
+        print()
+    calls_list = []
+    for key in sorted(calls):
+        calls_list.append(calls[key])
+    return full_response, calls_list
+
+def build_tool_calls_payload(tool_calls):
+    # converts our collected tool calls into the dict format so that API expects inside an assistant message.
+    payload = []
+    for tool_call in tool_calls:
+        tool_call_dict = {
+            "id":tool_call.id,
+            "type":"function",
+            "function":{
+                "name": tool_call.function.name,
+                "arguments": tool_call.function.arguments,
+            },
+        }
+        payload.append(tool_call_dict)
+    return payload
 
 while True:
 
@@ -52,35 +126,32 @@ while True:
 
     # chained tool calling
     for step in range(MAX_STEPS):
-        response = client.chat.completions.create(
-            model=os.getenv("MODEL"),
-            messages=messages,
-            tools=TOOLS
-        )
-        msg = response.choices[0].message
 
-        if not msg.tool_calls:
+        test_messages=[
+            messages[0],
+            messages[-1]
+        ]
+        full_response, tool_calls = stream_chat(messages)
+        # msg = response.choices[0].message
+
+        if not tool_calls:
+            messages.append({
+                "role":"assistant",
+                "content":full_response
+            })
             break
 
-        log(f"Step {step+1}: model requested {len(msg.tool_calls)} tool call(s)")
+        log(f"Step {step+1}: model requested {len(tool_calls)} tool call(s)")
 
-        # we append msg to messages because the LLM needs to know that it requested a tool before we send the tool's result back to it
-        messages.append(msg)
+        messages.append({
+            "role" : "assistant",
+            "content": full_response,
+            "tool_calls": build_tool_calls_payload(tool_calls)
+        })       
 
-        for tool_call in msg.tool_calls: 
-
-            func_name = tool_call.function.name
-            func_args={}
-            try:
-                func_args = json.loads(tool_call.function.arguments or "{}")
-                fn = FUNCTION_NAME_TO_MAP[func_name]
-                result = fn(**func_args)
-                log(f"   {func_name}({func_args})")
-            except Exception as e:
-                result = f"Error while running {func_name}:{e}"            
-
-            log(f"     ->{result}")
-            messages.append({
+        for tool_call in tool_calls: 
+             result = run_tool(tool_call)
+             messages.append({
                 "role": "tool",
                 "tool_call_id": tool_call.id,
                 "content": str(result) #the result is appended to the "messages" context, which will be used by LLM to give answers
@@ -96,10 +167,4 @@ while True:
         print("Assistant: "+fallback)
         continue
 
-    messages.append({
-        "role": "assistant",
-        "content": msg.content
-    })
-
-    # print the message
-    print("Assistant:", (msg.content or "")) #to handle string + null type error 
+  
