@@ -53,34 +53,40 @@ def stream_chat(history):
     calls = {}
     label_printed = False
 
-    for chunk in stream:
-        if not chunk.choices:
-            continue
-        delta=chunk.choices[0].delta
-        # do we have message (content) from the LLM
+    # streaming started
+    try:
+        for chunk in stream:
+            if not chunk.choices:
+                continue
+            delta=chunk.choices[0].delta
+            # do we have message (content) from the LLM
 
-        # print("DEBUG CONTENT:", repr(delta.content))
+            # print("DEBUG CONTENT:", repr(delta.content))
 
-        # content streaming
-        if delta.content:
-            if not label_printed:
-                print("Assistant: ",end="", flush=True)
-                label_printed=True
-            print(delta.content, end="",flush=True)
-            full_response+=delta.content
+            # content streaming
+            if delta.content:
+                if not label_printed:
+                    print("Assistant: ",end="", flush=True)
+                    label_printed=True
+                print(delta.content, end="",flush=True)
+                full_response+=delta.content
 
-        # tool calls tc:tool_chunk
-        for tc in (delta.tool_calls or []):
-            obj = calls.setdefault(
-                tc.index,
-                SimpleNamespace(id=None, function=SimpleNamespace(name="", arguments="")),
-            )
-            if tc.id:
-                obj.id = tc.id
-            if tc.function and tc.function.name:
-                obj.function.name+=tc.function.name
-            if tc.function and tc.function.arguments:
-                obj.function.arguments+=tc.function.arguments
+            # tool calls tc:tool_chunk
+            for tc in (delta.tool_calls or []):
+                obj = calls.setdefault(
+                    tc.index,
+                    SimpleNamespace(id=None, function=SimpleNamespace(name="", arguments="")),
+                )
+                if tc.id:
+                    obj.id = tc.id
+                if tc.function and tc.function.name:
+                    obj.function.name+=tc.function.name
+                if tc.function and tc.function.arguments:
+                    obj.function.arguments+=tc.function.arguments
+    except KeyboardInterrupt:
+        print("\nStopped by user")
+        calls={}
+
     if label_printed:
         print()
     calls_list = []
@@ -127,10 +133,7 @@ while True:
     # chained tool calling
     for step in range(MAX_STEPS):
 
-        test_messages=[
-            messages[0],
-            messages[-1]
-        ]
+    
         full_response, tool_calls = stream_chat(messages)
         # msg = response.choices[0].message
 
