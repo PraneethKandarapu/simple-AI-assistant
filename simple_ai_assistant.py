@@ -64,6 +64,7 @@ def stream_chat(history):
             # print("DEBUG CONTENT:", repr(delta.content))
 
             # content streaming
+            # executes only when the chunk has response
             if delta.content:
                 if not label_printed:
                     print("Assistant: ",end="", flush=True)
@@ -77,10 +78,13 @@ def stream_chat(history):
                     tc.index,
                     SimpleNamespace(id=None, function=SimpleNamespace(name="", arguments="")),
                 )
+                # collect tool-call id
                 if tc.id:
                     obj.id = tc.id
+                #collect function name
                 if tc.function and tc.function.name:
                     obj.function.name+=tc.function.name
+                # collect function arguments
                 if tc.function and tc.function.arguments:
                     obj.function.arguments+=tc.function.arguments
     except KeyboardInterrupt:
@@ -89,10 +93,12 @@ def stream_chat(history):
 
     if label_printed:
         print()
+    # convert calls dictionary to list
     calls_list = []
+
     for key in sorted(calls):
-        calls_list.append(calls[key])
-    return full_response, calls_list
+        calls_list.append(calls[key]) #ex: calls[0]->obj1
+    return full_response, calls_list #return the full generated response and calls_list of tool call
 
 def build_tool_calls_payload(tool_calls):
     # converts our collected tool calls into the dict format so that API expects inside an assistant message.
@@ -109,6 +115,8 @@ def build_tool_calls_payload(tool_calls):
         payload.append(tool_call_dict)
     return payload
 
+
+# conversation loop begins from here
 while True:
 
     user_input = input("\nUser: ")
@@ -117,6 +125,8 @@ while True:
     if user_input.strip().lower() in ["exit", "quit", "bye", "goodbye"]:
         break
 
+
+    # handling empty input
     if not user_input.strip():
         continue
 
